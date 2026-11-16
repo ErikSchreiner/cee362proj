@@ -189,8 +189,8 @@ def plot_deltas(sens, path=None, value="S_norm"):
 if __name__ == "__main__":
     # 0.25x .. 2x the base deltas at a few times of day.
     day = dm.load_day("2020-07-31")
-    n_cases = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-    sens = run_cases(day, scaled_deltas(BASE_DELTAS, [0.25, 0.5, 1, 2]), n_cases=6)
+    n_cases = int(sys.argv[1]) if len(sys.argv) > 1 else 6
+    sens = run_cases(day, scaled_deltas(BASE_DELTAS, [0.25, 0.5, 1, 2]), n_cases=n_cases)
 
     out = dm.observations.DATA_DIR.parent / "outputs"
     out.mkdir(exist_ok=True)

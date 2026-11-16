@@ -24,3 +24,8 @@ env/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Large or generated data
+data/*.parquet
+outputs/
+randomseed

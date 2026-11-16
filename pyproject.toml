@@ -15,7 +15,9 @@ dependencies = [
     "matplotlib",
     "ipykernel",
     "geemap",
-    "scipy"
+    "scipy",
+    "pyarrow",
+    "netCDF4",
     ]
 
 [tool.setuptools.packages.find]

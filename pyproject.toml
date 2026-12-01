@@ -15,6 +15,9 @@ dependencies = [
     "matplotlib",
     "ipykernel",
     "geemap",
+    "scipy",
+    "dotenv",
+    "pvlib",
     "scipy"
     ]
 

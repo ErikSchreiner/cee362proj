@@ -29,10 +29,13 @@ UNITS = "(W m$^{-2}$)"
 QSET_COLOR = {"DNI": "#257de0", "DHI": "#f47230", "DNI+DHI": "#00b894"}
 # Residual and band figures: one colour per case (slots 1, 5, 2, 3 of the same palette).
 CASE_COLOR = {"dni": "#257de0", "dni_c": "#ee7fac", "dhi": "#f47230", "joint": "#00b894",
-              "joint_c": "#008a17", "joint_wide": "#f2a600", "dhi_gfix": "#f47230", "joint_gfix": "#00b894"}
+              "joint_c": "#008a17", "joint_wide": "#f2a600", "dhi_gfix": "#f47230", "joint_gfix": "#00b894",
+              "dhi_aer": "#f47230", "joint_aer": "#00b894"}
 CASE_LABEL = {"dni": "DNI only", "dni_c": "DNI only, with c$_{DNI}$", "dhi": "DHI only",
               "dhi_gfix": "DHI only, g fixed", "joint": "DNI + DHI", "joint_gfix": "DNI + DHI, g fixed",
-              "joint_wide": "DNI + DHI, SSA from 0.5", "joint_c": "DNI + DHI, with c$_{DNI}$"}
+              "joint_wide": "DNI + DHI, SSA from 0.5", "joint_c": "DNI + DHI, with c$_{DNI}$",
+              "dhi_aer": "DHI only, AERONET SSA, g", "joint_aer": "DNI + DHI, AERONET SSA, g"}
+AERONET_FILL = "#d9d9d9"
 
 
 def _fig():
@@ -91,13 +94,21 @@ def fig_estimates():
         return
     params = ["k", "ssa", "g", "c_dni"]
     ref = {"k": (1.0, "AERONET"), "ssa": (0.93, "Team value"), "g": (0.72, "Team value"), "c_dni": (1.0, "No scaling")}
+    try:
+        aer = cs.aeronet_l15()
+    except (OSError, ValueError):
+        aer = None
     fig, axes = plt.subplots(1, 4, figsize=SIZE, sharey=True)
     ypos = np.arange(len(rows))[::-1]
     for ax, p in zip(axes, params):
         ax.grid(True, axis="x", color=GRID, lw=1)
         ax.set_axisbelow(True)
+        if aer is not None and p in aer:
+            ax.axvspan(aer[p]["min"], aer[p]["max"], color=AERONET_FILL, lw=0, zorder=0)
         ax.axvline(ref[p][0], color=INK2, ls="--", lw=1.5)
         for y, (c, R) in zip(ypos, rows):
+            if R.get("fixed") and p in ("ssa", "g"):
+                ax.plot(R["theta_hat"][cs.NAMES.index(p)], y, "D", color=INK2, ms=7)
             if p not in R["estimate"]:
                 continue
             j = R["estimate"].index(p)
@@ -117,10 +128,48 @@ def fig_estimates():
                for k, v in QSET_COLOR.items()]
     handles.append(plt.Line2D([], [], color=INK2, marker="o", mfc="white", ls="", ms=8, label="on a bound (no CI)"))
     handles.append(plt.Line2D([], [], color=INK2, ls="--", label="Reference value"))
+    if aer is not None:
+        handles.append(plt.Rectangle((0, 0), 1, 1, color=AERONET_FILL, label="AERONET L1.5 range, 07-31"))
+    if any(R.get("fixed") for _, R in rows):
+        handles.append(plt.Line2D([], [], color=INK2, marker="D", ls="", ms=7, label="fixed at AERONET"))
     handles.append(plt.Line2D([], [], ls="", label="DNI + DHI intervals: approximate"))
-    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=13, bbox_to_anchor=(0.5, -0.08))
     fig.tight_layout()
+    fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 0.0))
     _save(fig, "fq_estimates.png")
+
+
+def fig_k_conflict(cases=("dni", "dhi_aer", "joint_aer")):
+    """k from DNI alone, DHI alone and both, with SSA and g at the AERONET values.
+
+    DNI does not depend on SSA or g (direct beam), so the DNI-only case needs no fixing.
+    """
+    rows = [(c, _load(c)) for c in cases]
+    rows = [(c, R) for c, R in rows if R is not None]
+    if len(rows) < 2:
+        return
+    fig, ax = _fig()
+    ax.grid(False)
+    ax.grid(True, axis="x", color=GRID, lw=1)
+    ax.axvline(1.0, color=INK2, ls="--", lw=1.5, label="k = 1: AERONET AOD as measured")
+    ypos = np.arange(len(rows))[::-1]
+    labels = []
+    for y, (c, R) in zip(ypos, rows):
+        j = R["estimate"].index("k")
+        th = R["theta_hat"][cs.NAMES.index("k")]
+        lo, hi = R["ci"][j]
+        ax.errorbar(th, y, xerr=[[th - lo], [hi - th]], fmt="o", color=QSET_COLOR[_qset(R)], ms=10, capsize=6, lw=2.5)
+        sig = ", ".join(f"$\\sigma_{{{q}}}$ = {s:.1f}" for q, s in zip(R["qois"], R["sigma"]))
+        labels.append(f"{' + '.join(R['qois'])}\n{sig} W m$^{{-2}}$")
+    ax.set_yticks(ypos)
+    ax.set_yticklabels(labels)
+    ax.set_ylim(ypos.min() - 0.6, ypos.max() + 0.6)
+    ax.minorticks_off()
+    ax.set_xlabel("AOD scale factor k (95% CI)")
+    handles = [plt.Line2D([], [], color=INK2, ls="--", lw=1.5, label="k = 1: AERONET AOD as measured"),
+               plt.Line2D([], [], ls="", label="SSA and g at AERONET Level 1.5 values (07-31)"),
+               plt.Line2D([], [], ls="", label="DNI + DHI interval: approximate")]
+    ax.legend(handles=handles, frameon=False, fontsize=14, loc="upper center", bbox_to_anchor=(0.5, -0.12))
+    _save(fig, "fq_k_conflict.png")
 
 
 def fig_residuals(cases=("dni", "dni_c", "dhi", "joint")):
@@ -269,8 +318,9 @@ def main():
     plotParams()
     fig_nominal()
     fig_estimates()
+    fig_k_conflict()
     fig_residuals()
-    for name in ("dni", "dni_c", "dhi", "joint", "joint_wide", "joint_c"):
+    for name in ("dni", "dni_c", "dhi", "joint", "joint_wide", "joint_c", "dhi_aer", "joint_aer"):
         fig_bands(name)
     fig_transfer()
     fig_identifiability()

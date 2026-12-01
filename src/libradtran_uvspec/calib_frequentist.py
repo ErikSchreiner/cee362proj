@@ -33,6 +33,9 @@ Parameters on a bound at theta_hat
 Identifiability (lecture 06, Smith ch. 6)
     eigenvalues of the scaled information matrix D chi_w^T chi_w D (D = parameter
     ranges): a small eigenvalue means a combination of parameters the data do not fix.
+Cases *_aer
+    SSA and g fixed at the AERONET Level 1.5 inversions of the day (no Level 2.0 SSA at
+    GOB), so only k is estimated: does measured SSA and g reconcile DNI and DHI?
 Prediction at any gridded minute x (calibration and validation)
     y_hat = f(x, theta_hat), g = d f(x) / d theta
     confidence band  y_hat +- t sqrt(g V g^T)
@@ -63,6 +66,9 @@ CASES = {
     "joint_gfix": dict(qois=["DNI", "DHI"], estimate=["k", "ssa"], bounds=cs.PHYS),
     "joint_wide": dict(qois=["DNI", "DHI"], estimate=["k", "ssa", "g"], bounds=cs.WIDE),
     "joint_c":    dict(qois=["DNI", "DHI"], estimate=["k", "ssa", "g", "c_dni"], bounds=cs.PHYS),
+    # SSA and g fixed at the AERONET Level 1.5 day means (calib_surrogate.aeronet_l15)
+    "dhi_aer":    dict(qois=["DHI"], estimate=["k"], bounds=cs.PHYS, fixed="aeronet"),
+    "joint_aer":  dict(qois=["DNI", "DHI"], estimate=["k"], bounds=cs.PHYS, fixed="aeronet"),
 }
 DEFAULT_CASES = list(CASES)
 N_STARTS = 16              # random starts (plus the nominal) for every least-squares pass
@@ -197,11 +203,18 @@ def fit_case(name):
     lo = [spec["bounds"][p][0] for p in spec["estimate"]]
     hi = [spec["bounds"][p][1] for p in spec["estimate"]]
 
+    base, fixed = cs.NOMINAL.copy(), {}
+    if spec.get("fixed") == "aeronet":
+        a = cs.aeronet_l15()
+        for p in ("ssa", "g"):
+            base[cs.NAMES.index(p)] = a[p]["mean"]
+        fixed = dict(source="AERONET Level 1.5 almucantar, 2020-07-31 mean at 550 nm", **a)
+
     def model(th):
         return sur(th)[cal]
 
-    res = fit(model, d, qi, idx, lo, hi, cs.NOMINAL)
-    out = analyse(model, sur, d, qi, idx, lo, hi, cs.NOMINAL, res)
+    res = fit(model, d, qi, idx, lo, hi, base)
+    out = analyse(model, sur, d, qi, idx, lo, hi, base, res)
     role = sur.minutes.role.to_numpy()
     cov = {}
     for q in spec["qois"]:
@@ -215,6 +228,7 @@ def fit_case(name):
                obs=d_all.tolist(), nominal_model=F_nom.tolist(), n_cal=int(cal.sum()),
                settings=dict(n_starts=N_STARTS, start_seed=START_SEED, h_rel=H_REL, bound_tol=BOUND_TOL,
                              level=LEVEL, surrogate=sur.method, history=res["history"]))
+    out["fixed"] = fixed
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{name}.json").write_text(json.dumps(out, indent=1))
     _print(name, out, spec)
@@ -224,6 +238,9 @@ def fit_case(name):
 def _print(name, out, spec):
     print(f"--- {name} (n_cal = {out['n_cal']}, QoIs {spec['qois']}, dof {out['dof']}, "
           f"t({out['t_dof']:g}) = {out['t']:.3f}, intervals {out['intervals']})")
+    if out.get("fixed"):
+        print("  fixed: " + ", ".join(f"{p} {out['theta_hat'][cs.NAMES.index(p)]:.4f}" for p in ("ssa", "g"))
+              + f" ({out['fixed']['source']})")
     for c, p in enumerate(spec["estimate"]):
         th = out["theta_hat"][cs.NAMES.index(p)]
         if out["at_bound"][c]:

@@ -38,6 +38,34 @@ LABEL = {"k": "AOD scale factor k", "ssa": "SSA", "g": "Asymmetry parameter g",
          "c_dni": "DNI scale factor c$_{DNI}$"}
 
 
+# AERONET V3 Level 1.5 almucantar inversions at Gobabeb, 2020-07-30 to 08-02 (web service
+# print_web_data_inv_v3, products SSA and ASY, AVG=10, ALM15=1; downloaded 2026-11-30).
+# Level 2.0 has no SSA here: AOD440 is 0.07-0.15, below its 0.4 threshold.
+AERONET_L15 = {"ssa": REPO / "data" / "20200730_20200802_Gobabeb_ALM15.ssa",
+               "g": REPO / "data" / "20200730_20200802_Gobabeb_ALM15.asy"}
+AERONET_COL = {"ssa": "Single_Scattering_Albedo[{}nm]", "g": "Asymmetry_Factor-Total[{}nm]"}
+
+
+def aeronet_l15(day="2020-07-31"):
+    """AERONET Level 1.5 SSA and g at 550 nm on `day`: mean, min, max, number of retrievals.
+
+    550 nm values are linear in ln(wavelength) between 440 and 675 nm. Level 1.5 is not
+    fully quality assured, and at this low AOD the retrieved SSA is uncertain.
+    """
+    w = (np.log(550) - np.log(440)) / (np.log(675) - np.log(440))
+    out = {}
+    for p, path in AERONET_L15.items():
+        lines = path.read_text(encoding="utf-8").splitlines()
+        head = next(i for i, line in enumerate(lines) if line.startswith("AERONET_Site,"))
+        df = pd.read_csv(path, skiprows=head).replace(-999.0, np.nan)
+        df = df[pd.to_datetime(df["Date(dd:mm:yyyy)"], format="%d:%m:%Y") == pd.Timestamp(day)]
+        v = ((1 - w) * df[AERONET_COL[p].format(440)] + w * df[AERONET_COL[p].format(675)]).dropna()
+        if v.empty:
+            raise ValueError(f"no AERONET Level 1.5 {p} on {day} in {path.name}")
+        out[p] = dict(mean=float(v.mean()), min=float(v.min()), max=float(v.max()), n=int(len(v)))
+    return out
+
+
 def load_minutes():
     m = pd.read_parquet(OUT / "minutes.parquet")
     m.index = pd.DatetimeIndex(m.index).as_unit("ns")
